@@ -1,0 +1,54 @@
+name: iOS build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Verify toolchain
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Test journal rules
+        run: swift test
+
+      - name: Build for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project Fragment.xcodeproj -scheme Fragment \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/fragment-ios" CODE_SIGNING_ALLOWED=NO build
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Fragment.xcodeproj -scheme Fragment \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/fragment-simulator" CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package unsigned iPhone build
+        run: |
+          tar -czf "$RUNNER_TEMP/Fragment-unsigned.tar.gz" \
+            -C "$RUNNER_TEMP/fragment-ios/Build/Products/Debug-iphoneos" Fragment.app
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fragment-unsigned
+          path: ${{ runner.temp }}/Fragment-unsigned.tar.gz
+          if-no-files-found: error
+          retention-days: 7
