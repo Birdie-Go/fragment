@@ -305,12 +305,18 @@ struct PhotoEditor: View {
                     }
                     DisclosureGroup("精修版本（\(refinements.count)）") {
                         ForEach(refinements.reversed()) { version in
-                            VStack(alignment: .leading) {
-                                Text(version.title)
+                            DisclosureGroup(version.title) {
                                 Text("\(version.prompt.templateName) · \(version.prompt.revisionName)")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Text(version.date.formatted(date: .abbreviated, time: .shortened))
                                     .font(.caption).foregroundStyle(.secondary)
+                                ForEach(version.applied) { adjustment in
+                                    Text("\(adjustment.operation.title) \(adjustment.amount, specifier: "%.2f")")
+                                    Text(adjustment.evidence).font(.caption).foregroundStyle(.secondary)
+                                }
+                                DisclosureGroup("保存时的提示词") {
+                                    Text(version.prompt.text).font(.caption).textSelection(.enabled)
+                                }
                             }
                         }
                     }

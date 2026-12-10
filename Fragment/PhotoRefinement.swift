@@ -23,10 +23,10 @@ enum PhotoRefinementRenderer {
         else { throw RefinementError.render }
         let baselineClipping = clipping(in: image)
         let recipe = plan.recipe(strength: strength)
-        let candidate = apply(recipe, to: image)
+        let candidate = try apply(recipe, to: image)
         let reduced = clips(candidate, above: baselineClipping)
         let applied = reduced ? plan.recipe(strength: strength, safetyFactor: 0.5) : recipe
-        let result = reduced ? apply(applied, to: image) : candidate
+        let result = reduced ? try apply(applied, to: image) : candidate
         if reduced && clips(result, above: baselineClipping) { throw RefinementError.clipping }
         guard let preview = context.createCGImage(result, from: result.extent, format: .RGBA8, colorSpace: colorSpace)
         else { throw RefinementError.render }
@@ -35,7 +35,7 @@ enum PhotoRefinementRenderer {
 
     static func save(url: URL, output: URL, applied: [RefinementAdjustment]) throws {
         let source = try original(url)
-        let result = apply(applied, to: source)
+        let result = try apply(applied, to: source)
         guard !clips(result, above: clipping(in: source)) else { throw RefinementError.clipping }
         guard let data = context.jpegRepresentation(of: result, colorSpace: colorSpace, options: [:])
         else { throw RefinementError.render }
@@ -50,7 +50,7 @@ enum PhotoRefinementRenderer {
         return image
     }
 
-    private static func apply(_ recipe: [RefinementAdjustment], to image: CIImage) -> CIImage {
+    private static func apply(_ recipe: [RefinementAdjustment], to image: CIImage) throws -> CIImage {
         let amounts = Dictionary(uniqueKeysWithValues: recipe.map { ($0.operation, Float($0.amount)) })
         let extent = image.extent
         var result = image
@@ -58,7 +58,7 @@ enum PhotoRefinementRenderer {
             let filter = CIFilter.exposureAdjust()
             filter.inputImage = result
             filter.ev = value
-            result = filter.outputImage ?? result
+            result = try rendered(filter.outputImage)
         }
         if amounts[.highlights] != nil || amounts[.shadows] != nil {
             let filter = CIFilter.highlightShadowAdjust()
@@ -66,7 +66,7 @@ enum PhotoRefinementRenderer {
             filter.highlightAmount = 1 - (amounts[.highlights] ?? 0)
             filter.shadowAmount = amounts[.shadows] ?? 0
             filter.radius = Float(max(1, min(extent.width, extent.height) * 0.014))
-            result = filter.outputImage?.cropped(to: extent) ?? result
+            result = try rendered(filter.outputImage).cropped(to: extent)
         }
         if let value = amounts[.warmth] {
             let filter = CIFilter.colorMatrix()
@@ -74,21 +74,26 @@ enum PhotoRefinementRenderer {
             let shift = CGFloat(value) * 0.33
             filter.rVector = CIVector(x: 1 + shift, y: 0, z: 0, w: 0)
             filter.bVector = CIVector(x: 0, y: 0, z: 1 - shift, w: 0)
-            result = filter.outputImage ?? result
+            result = try rendered(filter.outputImage)
         }
         if let value = amounts[.saturation] {
             let filter = CIFilter.colorControls()
             filter.inputImage = result
             filter.saturation = 1 + value
-            result = filter.outputImage ?? result
+            result = try rendered(filter.outputImage)
         }
         if let value = amounts[.detail] {
             let filter = CIFilter.sharpenLuminance()
             filter.inputImage = result.clampedToExtent()
             filter.sharpness = value
-            result = filter.outputImage?.cropped(to: extent) ?? result
+            result = try rendered(filter.outputImage).cropped(to: extent)
         }
         return result.cropped(to: extent)
+    }
+
+    private static func rendered(_ image: CIImage?) throws -> CIImage {
+        guard let image else { throw RefinementError.render }
+        return image
     }
 
     private static func clips(_ image: CIImage, above baseline: (dark: Double, bright: Double)) -> Bool {

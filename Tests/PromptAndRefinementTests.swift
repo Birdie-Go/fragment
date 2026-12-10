@@ -65,6 +65,8 @@ final class PromptAndRefinementTests: XCTestCase {
         XCTAssertThrowsError(try RefinementPlan.validated(refinementJSON(action + "," + action)))
         XCTAssertThrowsError(try RefinementPlan.validated(refinementJSON(action.replacingOccurrences(of: "0.20", with: "0.50"))))
         XCTAssertThrowsError(try RefinementPlan.validated(refinementJSON(action.replacingOccurrences(of: "highlight_compression", with: "crop"))))
+        let unsupportedScope = action.replacingOccurrences(of: "\"effect\":", with: "\"scope\":\"sky\",\"effect\":")
+        XCTAssertThrowsError(try RefinementPlan.validated(refinementJSON(unsupportedScope)))
     }
 
     func testRefinementCanKeepTheOriginalAndLegacyPhotosStillUseTheirFile() throws {

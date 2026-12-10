@@ -116,8 +116,14 @@ struct RefinementPlan: Codable, Equatable, Sendable {
     }
 
     static func validated(_ json: String) throws -> Self {
-        guard json.utf8.count <= 24_000,
-              let plan = try? JSONDecoder().decode(Self.self, from: Data(json.utf8)),
+        let data = Data(json.utf8)
+        guard data.count <= 24_000,
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              Set(object.keys).isSubset(of: ["schema_version", "status", "observations", "preserve", "adjustments", "note"]),
+              let actions = object["adjustments"] as? [[String: Any]],
+              actions.count <= 3,
+              actions.allSatisfy({ Set($0.keys) == ["operation", "amount", "evidence", "effect"] }),
+              let plan = try? JSONDecoder().decode(Self.self, from: data),
               plan.schemaVersion == 1,
               plan.observations.count <= 4, plan.preserve.count <= 4,
               (plan.observations + plan.preserve).allSatisfy({ validLabel($0) })
