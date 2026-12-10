@@ -16,7 +16,7 @@ struct SettingsScreen: View {
                 }
                 NavigationLink("提示词管理") {
                     List(AIAction.allCases) { action in
-                        NavigationLink(action.title) { PromptScreen(action: action) }
+                        NavigationLink(action.title) { PromptActionScreen(action: action) }
                     }.navigationTitle("提示词管理")
                 }
             }
@@ -196,70 +196,5 @@ private struct ProfileScreen: View {
                                      input: ["原文": "这是《碎片》的连接测试。"])
             }
         } catch { failure = error.localizedDescription }
-    }
-}
-
-private struct PromptScreen: View {
-    @Environment(JournalStore.self) private var store
-    let action: AIAction
-    @State private var text = ""
-    @State private var failure: String?
-
-    var body: some View {
-        Form {
-            Section("当前提示词 · 版本 \(versions.count)") {
-                TextEditor(text: $text).frame(minHeight: 320).accessibilityLabel("当前提示词")
-                Button("保存新版本") { save(text) }.disabled(text.trimmed.isEmpty)
-                Button("恢复默认") { save(action.defaultPrompt) }
-            }
-            DisclosureGroup("示例完整请求 · 使用已保存版本") {
-                if let example = try? makeExample() {
-                    Text(example.preview(includeImageEncoding: false)).font(.caption.monospaced())
-                        .textSelection(.enabled)
-                } else { Text("请检查对应的 AI 配置。") }
-            }
-            Section("历史版本") {
-                ForEach(Array(versions.enumerated().reversed()), id: \.element.id) { index, revision in
-                    DisclosureGroup("版本 \(index + 1)") {
-                        if index > 0 { Text(revision.date.formatted()).font(.caption).foregroundStyle(.secondary) }
-                        Text(revision.text).textSelection(.enabled)
-                        Button("采用此版本") { save(revision.text) }
-                    }
-                }
-            }
-        }
-        .navigationTitle(action.title)
-        .onAppear { text = store.library.prompt(for: action) }
-        .errorNotice($failure)
-    }
-
-    private var versions: [PromptRevision] {
-        store.library.prompts[action] ?? [PromptRevision(id: defaultID, text: action.defaultPrompt)]
-    }
-
-    @State private var defaultID = UUID()
-
-    private func save(_ value: String) {
-        do { try store.savePrompt(value, action: action); text = store.library.prompt(for: action) }
-        catch { failure = error.localizedDescription }
-    }
-
-    private func makeExample() throws -> AIRequest {
-        let profile = store.library.profiles[action.channel] ?? AIProfile()
-        let prompt = store.library.prompt(for: action)
-        switch action {
-        case .composition:
-            let test = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).jpegData(withCompressionQuality: 0.7) { context in
-                UIColor.systemMint.setFill()
-                context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
-            }
-            return try AIRequest(action: action, profile: profile, prompt: prompt, input: ["照片说明": "水面还留着一点亮光。"], image: test)
-        case .diary:
-            return try AIRequest(action: action, profile: profile, prompt: prompt,
-                                 input: ["日期": "2026-11-22", "材料": [["发生时间": "18:42", "正文": "晚饭后沿河走了一段。"]]])
-        case .polish, .shorten:
-            return try AIRequest(action: action, profile: profile, prompt: prompt,
-                                 input: ["原文": "晚饭后沿河走了一段，大概又等了三分钟。"])
-        }
     }
 }
