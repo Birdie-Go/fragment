@@ -57,7 +57,7 @@ enum BookPDF {
                     }
                     if settings.photos {
                         for photo in record.photos {
-                            try layout.image(photo.id, media: media, maxHeight: 300)
+                            try layout.image(photo.displayID, media: media, maxHeight: 300)
                             if settings.captions { try layout.text(photo.caption, size: 11) }
                         }
                     }
@@ -247,7 +247,7 @@ struct ShareEntryScreen: View {
                     let directory = try ExportFiles.directory()
                     let images = try selected.enumerated().map { index, photo -> URL in
                         let url = directory.appendingPathComponent("照片 \(index + 1).jpg")
-                        try media.sanitizedJPEG(photo.id, maxSize: 2500).write(to: url, options: [.atomic, .completeFileProtection])
+                        try media.sanitizedJPEG(photo.displayID, maxSize: 2500).write(to: url, options: [.atomic, .completeFileProtection])
                         return url
                     }
                     let audioFiles = try recordings.enumerated().map { index, clip -> URL in

@@ -1,7 +1,7 @@
 import Foundation
 
 enum AIAction: String, CaseIterable, Codable, Identifiable, Sendable {
-    case polish, shorten, diary, composition
+    case polish, shorten, diary, composition, refinement
 
     var id: Self { self }
 
@@ -11,6 +11,7 @@ enum AIAction: String, CaseIterable, Codable, Identifiable, Sendable {
         case .shorten: "简短一点"
         case .diary: "整理为日记"
         case .composition: "AI 构图点评"
+        case .refinement: "自然精修"
         }
     }
 
@@ -20,10 +21,16 @@ enum AIAction: String, CaseIterable, Codable, Identifiable, Sendable {
         case .shorten: DefaultPrompts.shorten
         case .diary: DefaultPrompts.diary
         case .composition: DefaultPrompts.composition
+        case .refinement: DefaultPrompts.refinement
         }
     }
 
-    var channel: AIChannel { self == .composition ? .vision : .text }
+    var channel: AIChannel {
+        switch self {
+        case .composition, .refinement: .vision
+        case .polish, .shorten, .diary: .text
+        }
+    }
 }
 
 enum AIChannel: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -35,12 +42,6 @@ enum AIChannel: String, CaseIterable, Codable, Identifiable, Sendable {
 struct AIProfile: Codable, Equatable {
     var endpoint = "https://api.deepseek.com"
     var model = "deepseek-flash"
-}
-
-struct PromptRevision: Codable, Identifiable, Equatable {
-    var id = UUID()
-    var text: String
-    var date = Date()
 }
 
 struct Occurrence: Codable, Equatable, Sendable {
@@ -78,6 +79,12 @@ struct JournalPhoto: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var caption = ""
     var critique = ""
+    var refinements: [PhotoRefinementVersion]?
+    var displayedRefinementID: UUID?
+
+    var displayID: UUID {
+        refinements?.first { $0.id == displayedRefinementID }?.id ?? id
+    }
 }
 
 struct JournalAudio: Codable, Identifiable, Equatable, Sendable {
@@ -136,12 +143,28 @@ struct JournalLibrary: Codable {
     var captureID: UUID?
     var categories: [JournalCategory] = []
     var profiles: [AIChannel: AIProfile] = [:]
-    var prompts: [AIAction: [PromptRevision]] = [:]
+    var prompts: [AIAction: [PromptRevision]]?
+    var promptCollections: [AIAction: PromptCollection]?
 
     var active: [JournalEntry] { entries.filter { $0.deletedAt == nil }.sorted(by: JournalEntry.recentFirst) }
 
     func prompt(for action: AIAction) -> String {
-        prompts[action]?.last?.text ?? action.defaultPrompt
+        promptCollection(for: action).selection(for: action).text
+    }
+
+    func promptCollection(for action: AIAction) -> PromptCollection {
+        promptCollections?[action] ?? .migrating(prompts?[action] ?? [])
+    }
+
+    mutating func preparePromptCollections() {
+        for action in AIAction.allCases {
+            if promptCollections?[action] == nil, let history = prompts?[action], !history.isEmpty {
+                if promptCollections == nil { promptCollections = [:] }
+                promptCollections?[action] = .migrating(history)
+            }
+            promptCollections?[action]?.purgeExpired()
+        }
+        prompts = nil
     }
 
     func diarySources(on day: String) -> [JournalEntry] {

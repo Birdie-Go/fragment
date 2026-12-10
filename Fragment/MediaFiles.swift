@@ -46,7 +46,10 @@ struct MediaFiles: Sendable {
 
     func removeUnreferenced(in library: JournalLibrary) {
         let entries = library.entries + library.drafts.map(\.entry)
-        let retained = Set(entries.flatMap { $0.photos.map { photoURL($0.id).lastPathComponent } })
+        let photoIDs = entries.flatMap { entry in
+            entry.photos.flatMap { photo in [photo.id] + (photo.refinements ?? []).map(\.id) }
+        }
+        let retained = Set(photoIDs.map { photoURL($0).lastPathComponent })
             .union(entries.flatMap { $0.audio.map { audioURL($0.id).lastPathComponent } })
         let fm = FileManager.default
         let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -72,8 +75,9 @@ struct PhotoTile: View {
             }
         }
         .accessibilityLabel(photo.caption.trimmed.isEmpty ? "照片" : photo.caption)
-        .task(id: photo.id) {
-            let result = await Task.detached(priority: .userInitiated) { media.image(photo.id, maxSize: maxSize) }.value
+        .task(id: photo.displayID) {
+            let id = photo.displayID
+            let result = await Task.detached(priority: .userInitiated) { media.image(id, maxSize: maxSize) }.value
             if !Task.isCancelled { thumbnail = result }
         }
     }

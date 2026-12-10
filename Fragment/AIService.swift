@@ -90,7 +90,8 @@ struct AIRequest: Identifiable, Sendable {
         self.action = action
         url = try profile.completionURL()
         model = profile.model.trimmed
-        system = DefaultPrompts.materialRule + "\n\n" + prompt
+        let contract = action == .refinement ? "\n\n" + RefinementPlan.outputContract : ""
+        system = DefaultPrompts.materialRule + "\n\n" + prompt + contract
         self.image = image
         let inputData = try JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         summary = input.isEmpty ? "" : String(decoding: inputData, as: UTF8.self)
@@ -106,8 +107,20 @@ struct AIRequest: Identifiable, Sendable {
             ["role": "system", "content": system],
             ["role": "user", "content": content]
         ]
-        body = try JSONSerialization.data(withJSONObject: ["model": model, "messages": messages],
+        var payload: [String: Any] = ["model": model, "messages": messages]
+        if action == .refinement { payload["response_format"] = ["type": "json_object"] }
+        body = try JSONSerialization.data(withJSONObject: payload,
                                           options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    static func refinement(profile: AIProfile, prompt: PromptSelection, style: RefinementStyle, image: Data) throws -> Self {
+        let controls: [[String: Any]] = RefinementOperation.allCases.map { operation in
+            ["operation": operation.rawValue, "min": operation.limits.lowerBound,
+             "max": operation.limits.upperBound, "scope": operation.scope]
+        }
+        return try Self(action: .refinement, profile: profile, prompt: prompt.text,
+                        input: ["风格": style.title, "风格方向": style.direction, "可用操作": controls],
+                        image: image)
     }
 
     func preview(includeImageEncoding: Bool) -> String {

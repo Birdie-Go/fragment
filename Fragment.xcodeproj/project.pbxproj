@@ -28,6 +28,14 @@
 		BEC4E4BCA4B9189B7C4B4806 /* Storage.swift */ = { isa = PBXBuildFile; fileRef = 7875AF21E00DA11F6358DA28 /* Storage.swift */; };
 		8D6A30125906D2BD4D23E7E9 /* Voice.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Voice.swift"; sourceTree = "<group>"; };
 		2704AE68A34C2BF2B67B04DE /* Voice.swift */ = { isa = PBXBuildFile; fileRef = 8D6A30125906D2BD4D23E7E9 /* Voice.swift */; };
+		2318A3C438C94400A16A1001 /* PromptLibrary.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Domain/PromptLibrary.swift"; sourceTree = "<group>"; };
+		2318A3C438C94400A16A1002 /* PromptLibrary.swift */ = { isa = PBXBuildFile; fileRef = 2318A3C438C94400A16A1001 /* PromptLibrary.swift */; };
+		2318A3C438C94400A16A1003 /* Refinement.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Domain/Refinement.swift"; sourceTree = "<group>"; };
+		2318A3C438C94400A16A1004 /* Refinement.swift */ = { isa = PBXBuildFile; fileRef = 2318A3C438C94400A16A1003 /* Refinement.swift */; };
+		2318A3C438C94400A16A1005 /* PromptManagement.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PromptManagement.swift"; sourceTree = "<group>"; };
+		2318A3C438C94400A16A1006 /* PromptManagement.swift */ = { isa = PBXBuildFile; fileRef = 2318A3C438C94400A16A1005 /* PromptManagement.swift */; };
+		2318A3C438C94400A16A1007 /* PhotoRefinement.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoRefinement.swift"; sourceTree = "<group>"; };
+		2318A3C438C94400A16A1008 /* PhotoRefinement.swift */ = { isa = PBXBuildFile; fileRef = 2318A3C438C94400A16A1007 /* PhotoRefinement.swift */; };
 		8EA9A1C152C253AA57919C6E /* Assets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		3B2ACC207BBD35706C8D047F /* Assets.xcassets */ = { isa = PBXBuildFile; fileRef = 8EA9A1C152C253AA57919C6E /* Assets.xcassets */; };
 		80BEC88B4C1B728811CB40D3 /* libsqlite3.tbd */ = { isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
@@ -51,6 +59,10 @@
 				43EE3459123978F3B3EE86C6 /* Settings.swift */,
 				7875AF21E00DA11F6358DA28 /* Storage.swift */,
 				8D6A30125906D2BD4D23E7E9 /* Voice.swift */,
+				2318A3C438C94400A16A1001 /* PromptLibrary.swift */,
+				2318A3C438C94400A16A1003 /* Refinement.swift */,
+				2318A3C438C94400A16A1005 /* PromptManagement.swift */,
+				2318A3C438C94400A16A1007 /* PhotoRefinement.swift */,
 				8EA9A1C152C253AA57919C6E /* Assets.xcassets */,
 			); };
 		4EDC8BFAFC6BD936B849F38C /* Products */ = { isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (
@@ -69,6 +81,10 @@
 				CB955C9E2F4A6DCD0349CC0B /* Settings.swift */,
 				BEC4E4BCA4B9189B7C4B4806 /* Storage.swift */,
 				2704AE68A34C2BF2B67B04DE /* Voice.swift */,
+				2318A3C438C94400A16A1002 /* PromptLibrary.swift */,
+				2318A3C438C94400A16A1004 /* Refinement.swift */,
+				2318A3C438C94400A16A1006 /* PromptManagement.swift */,
+				2318A3C438C94400A16A1008 /* PhotoRefinement.swift */,
 			); runOnlyForDeploymentPostprocessing = 0; };
 		E89B30AA1DC30A6AD8C34610 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (3B2ACC207BBD35706C8D047F /* Assets.xcassets */); runOnlyForDeploymentPostprocessing = 0; };
 		CAFD6B725820BD8EFB592E21 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (024222BE45D0018A9B7413C0 /* libsqlite3.tbd */); runOnlyForDeploymentPostprocessing = 0; };
@@ -96,7 +112,7 @@
 		087AA5E6F8918FEB4F3679E6 /* Debug Target */ = { isa = XCBuildConfiguration; name = "Debug"; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "1";
+				CURRENT_PROJECT_VERSION = "2";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "碎片";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用麦克风录制语音碎片，或在本机将口述转成文字。";
@@ -104,7 +120,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = "0.1.0";
+				MARKETING_VERSION = "0.2.0";
 				PRODUCT_BUNDLE_IDENTIFIER = "local.fragment.journal";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -121,7 +137,7 @@
 		5BE171058FCF60B3A925EB84 /* Release Target */ = { isa = XCBuildConfiguration; name = "Release"; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "1";
+				CURRENT_PROJECT_VERSION = "2";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "碎片";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用麦克风录制语音碎片，或在本机将口述转成文字。";
@@ -129,7 +145,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = "0.1.0";
+				MARKETING_VERSION = "0.2.0";
 				PRODUCT_BUNDLE_IDENTIFIER = "local.fragment.journal";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

@@ -115,6 +115,7 @@ final class JournalStore {
         database = try JournalDatabase(url: root.appendingPathComponent("journal.sqlite"))
         library = try database.load()
         media = try MediaFiles(root: root)
+        library.preparePromptCollections()
         media.removeUnreferenced(in: library)
     }
 
@@ -196,13 +197,14 @@ final class JournalStore {
         }
     }
 
-    func savePrompt(_ text: String, action: AIAction) throws {
-        guard !text.trimmed.isEmpty else { throw AIError.emptyPrompt }
-        try change {
-            if $0.prompts[action] == nil {
-                $0.prompts[action] = [PromptRevision(text: action.defaultPrompt)]
-            }
-            $0.prompts[action, default: []].append(PromptRevision(text: text.trimmed))
+    func updatePrompts(_ action: AIAction, editing: (inout PromptCollection) throws -> Void) throws {
+        var next = library.promptCollection(for: action)
+        next.purgeExpired()
+        try editing(&next)
+        guard next != library.promptCollection(for: action) else { return }
+        try change { library in
+            if library.promptCollections == nil { library.promptCollections = [:] }
+            library.promptCollections?[action] = next
         }
     }
 

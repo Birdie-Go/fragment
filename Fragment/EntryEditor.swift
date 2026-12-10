@@ -292,6 +292,30 @@ struct PhotoEditor: View {
     var body: some View {
         Form {
             PhotoTile(media: store.media, photo: photo, maxSize: 1600)
+            Section("照片处理") {
+                NavigationLink {
+                    PhotoRefinementScreen(photo: $photo, onSave: onChange)
+                } label: { Label("自然精修", systemImage: "wand.and.stars") }
+                if let refinements = photo.refinements, !refinements.isEmpty {
+                    Picker("展示图", selection: $photo.displayedRefinementID) {
+                        Text("原图").tag(nil as UUID?)
+                        ForEach(refinements) { version in
+                            Text(version.title).tag(Optional(version.id))
+                        }
+                    }
+                    DisclosureGroup("精修版本（\(refinements.count)）") {
+                        ForEach(refinements.reversed()) { version in
+                            VStack(alignment: .leading) {
+                                Text(version.title)
+                                Text("\(version.prompt.templateName) · \(version.prompt.revisionName)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(version.date.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
             Section("照片说明") {
                 TextEditor(text: $photo.caption).frame(minHeight: 100).accessibilityLabel("照片说明")
                 Button("口述", systemImage: "mic") { voice = .caption }
@@ -322,7 +346,7 @@ struct PhotoEditor: View {
         let profile = store.library.profiles[.vision] ?? AIProfile()
         let prompt = store.library.prompt(for: action)
         let media = store.media
-        let id = photo.id
+        let id = photo.displayID
         Task {
             defer { preparing = false }
             do {

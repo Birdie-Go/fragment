@@ -40,15 +40,21 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/fragment-simulator" CODE_SIGNING_ALLOWED=NO build
 
-      - name: Package unsigned iPhone build
+      - name: Package unsigned iPhone IPA
         run: |
-          tar -czf "$RUNNER_TEMP/Fragment-unsigned.tar.gz" \
-            -C "$RUNNER_TEMP/fragment-ios/Build/Products/Debug-iphoneos" Fragment.app
+          set -euo pipefail
+          staging="$(mktemp -d "$RUNNER_TEMP/fragment-ipa.XXXXXX")"
+          mkdir "$staging/Payload"
+          ditto "$RUNNER_TEMP/fragment-ios/Build/Products/Debug-iphoneos/Fragment.app" \
+            "$staging/Payload/Fragment.app"
+          cd "$staging"
+          zip -qry "$RUNNER_TEMP/Fragment-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Fragment-unsigned.ipa"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: Fragment-unsigned
-          path: ${{ runner.temp }}/Fragment-unsigned.tar.gz
+          path: ${{ runner.temp }}/Fragment-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
