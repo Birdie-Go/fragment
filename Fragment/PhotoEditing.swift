@@ -42,7 +42,7 @@ struct ImageEditRequest: Sendable {
 
         model = \(model)
         size = \(size)
-        image = photo.jpg (JPEG · \(image.count) 字节)
+        image[] = \(payload.imageFilename) (\(payload.imageMimeType) · \(image.count) 字节)
         \(mask.map { "mask = selection.png (PNG · \($0.count) 字节)\n" } ?? "")prompt =
         \(instruction)
         """
@@ -210,11 +210,19 @@ struct PhotoEditScreen: View {
                 text = selection.text + (instruction.trimmed.isEmpty ? "" : "\n\n用户补充要求：\n" + instruction.trimmed)
             }
             let canvas = try maskRect.map { try MaskedPhotoCanvas(image: image, selection: $0) }
+            let size = canvas?.sizeName ?? portraitSize(for: profile)
             request = try ImageEditRequest(profile: profile, instruction: text, image: canvas?.photo ?? original,
-                                           mask: canvas?.mask, size: canvas?.sizeName ?? "auto")
+                                           mask: canvas?.mask, size: size)
             maskCanvas = canvas
             prompt = selection
         } catch { failure = error.localizedDescription }
+    }
+
+    private func portraitSize(for profile: AIProfile) -> String {
+        guard feature.portraitFrame, profile.model.trimmed == AIProfile.defaults(for: .imageEdit).model else {
+            return "auto"
+        }
+        return "1152x1536"
     }
 
     private func send(_ request: ImageEditRequest) {
@@ -357,7 +365,7 @@ private struct MaskedPhotoCanvas {
         let full = CGRect(origin: .zero, size: size)
         let fitted = imageRect
         let cut = Self.scaled(selection, in: fitted)
-        photo = PhotoImageCanvas.renderer(size).jpegData(withCompressionQuality: 0.93) { context in
+        photo = PhotoImageCanvas.renderer(size).pngData { context in
             UIColor.black.setFill()
             context.fill(full)
             image.draw(in: fitted)

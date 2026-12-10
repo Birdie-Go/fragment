@@ -50,7 +50,7 @@ struct AIProfile: Codable, Equatable {
     var model = "deepseek-flash"
 
     static func defaults(for channel: AIChannel) -> Self {
-        channel == .imageEdit ? Self(endpoint: "https://api.openai.com/v1", model: "gpt-image-1") : Self()
+        channel == .imageEdit ? Self(endpoint: "https://api.openai.com/v1", model: "gpt-image-2.5-sunburst") : Self()
     }
 }
 

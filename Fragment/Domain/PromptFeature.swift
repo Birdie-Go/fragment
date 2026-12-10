@@ -188,6 +188,9 @@ struct ImageEditPayload: Sendable {
     let mask: Data?
     let size: String
 
+    var imageFilename: String { mask == nil ? "photo.jpg" : "photo.png" }
+    var imageMimeType: String { mask == nil ? "image/jpeg" : "image/png" }
+
     var body: Data {
         var bytes = Data()
         func append(_ value: String) { bytes.append(Data(value.utf8)) }
@@ -203,7 +206,7 @@ struct ImageEditPayload: Sendable {
         field("model", model)
         field("prompt", prompt)
         field("size", size)
-        file("image", "photo.jpg", "image/jpeg", image)
+        file("image[]", imageFilename, imageMimeType, image)
         if let mask { file("mask", "selection.png", "image/png", mask) }
         append("--\(boundary)--\r\n")
         return bytes

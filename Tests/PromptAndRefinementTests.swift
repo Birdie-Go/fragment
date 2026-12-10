@@ -55,13 +55,13 @@ final class PromptAndRefinementTests: XCTestCase {
     }
 
     func testImageEditMultipartAndImageResponse() throws {
-        let image = Data([0xFF, 0xD8, 0xFF])
+        let image = Data([0x89, 0x50, 0x4E, 0x47, 0x0D])
         let mask = Data([0x89, 0x50, 0x4E, 0x47])
         let payload = ImageEditPayload(model: "example-model", prompt: "保留原图", image: image,
                                        mask: mask, size: "1024x1024")
         let request = String(decoding: payload.body, as: UTF8.self)
         XCTAssertTrue(request.contains("name=\"prompt\"\r\n\r\n保留原图"))
-        XCTAssertTrue(request.contains("name=\"image\"; filename=\"photo.jpg\""))
+        XCTAssertTrue(request.contains("name=\"image[]\"; filename=\"photo.png\""))
         XCTAssertTrue(request.contains("name=\"mask\"; filename=\"selection.png\""))
         XCTAssertTrue(request.hasSuffix("--\(payload.boundary)--\r\n"))
         let reply = #"{"data":[{"b64_json":"\#(image.base64EncodedString())"}]}"#
