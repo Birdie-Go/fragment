@@ -34,14 +34,24 @@ enum AIAction: String, CaseIterable, Codable, Identifiable, Sendable {
 }
 
 enum AIChannel: String, CaseIterable, Codable, Identifiable, Sendable {
-    case text, vision
+    case text, vision, imageEdit
     var id: Self { self }
-    var title: String { self == .text ? "文字 AI" : "图片 AI" }
+    var title: String {
+        switch self {
+        case .text: "文字 AI"
+        case .vision: "图片理解 AI"
+        case .imageEdit: "图片编辑 AI"
+        }
+    }
 }
 
 struct AIProfile: Codable, Equatable {
     var endpoint = "https://api.deepseek.com"
     var model = "deepseek-flash"
+
+    static func defaults(for channel: AIChannel) -> Self {
+        channel == .imageEdit ? Self(endpoint: "https://api.openai.com/v1", model: "gpt-image-1") : Self()
+    }
 }
 
 struct Occurrence: Codable, Equatable, Sendable {
@@ -81,9 +91,13 @@ struct JournalPhoto: Codable, Identifiable, Equatable, Sendable {
     var critique = ""
     var refinements: [PhotoRefinementVersion]?
     var displayedRefinementID: UUID?
+    var editedVersions: [PhotoEditVersion]?
+
+    var variantIDs: [UUID] { (refinements ?? []).map(\.id) + (editedVersions ?? []).map(\.id) }
 
     var displayID: UUID {
-        refinements?.first { $0.id == displayedRefinementID }?.id ?? id
+        guard let displayedRefinementID, variantIDs.contains(displayedRefinementID) else { return id }
+        return displayedRefinementID
     }
 }
 
@@ -145,6 +159,9 @@ struct JournalLibrary: Codable {
     var profiles: [AIChannel: AIProfile] = [:]
     var prompts: [AIAction: [PromptRevision]]?
     var promptCollections: [AIAction: PromptCollection]?
+    var customPromptFeatures: [PromptFeature]?
+    var featurePromptCollections: [String: PromptCollection]?
+    var disabledBuiltinFeatures: Set<String>?
 
     var active: [JournalEntry] { entries.filter { $0.deletedAt == nil }.sorted(by: JournalEntry.recentFirst) }
 
@@ -156,6 +173,54 @@ struct JournalLibrary: Codable {
         promptCollections?[action] ?? .migrating(prompts?[action] ?? [])
     }
 
+    var promptFeatures: [PromptFeature] {
+        PromptFeature.builtins.map { builtin in
+            var feature = builtin
+            feature.isEnabled = disabledBuiltinFeatures?.contains(builtin.id) != true
+            return feature
+        } + (customPromptFeatures ?? [])
+    }
+
+    func enabledFeatures(_ kind: PromptKind) -> [PromptFeature] {
+        enabledFeatures(in: kind.category).filter { $0.kind == kind }
+    }
+
+    func enabledFeatures(in category: PromptCategory) -> [PromptFeature] {
+        promptFeatures.filter { $0.kind.category == category && $0.isEnabled }
+    }
+
+    func promptCollection(for feature: PromptFeature) -> PromptCollection {
+        if let action = feature.legacyAction { return promptCollection(for: action) }
+        return featurePromptCollections?[feature.id] ?? PromptCollection()
+    }
+
+    func promptSelection(for feature: PromptFeature) -> PromptSelection {
+        promptCollection(for: feature).selection(defaultPrompt: feature.defaultPrompt)
+    }
+
+    mutating func saveFeature(_ feature: PromptFeature) throws {
+        var feature = feature
+        feature.title = feature.title.trimmed
+        guard !feature.title.isEmpty else { throw PromptLibraryError.invalidName }
+        guard !feature.defaultPrompt.trimmed.isEmpty else { throw PromptLibraryError.empty }
+        guard !promptFeatures.contains(where: {
+            $0.id != feature.id && $0.kind.category == feature.kind.category && $0.title.normalized == feature.title.normalized
+        }) else { throw PromptLibraryError.invalidName }
+        if feature.builtin {
+            var disabled = disabledBuiltinFeatures ?? []
+            if feature.isEnabled { disabled.remove(feature.id) } else { disabled.insert(feature.id) }
+            disabledBuiltinFeatures = disabled
+        } else {
+            var features = customPromptFeatures ?? []
+            if let index = features.firstIndex(where: { $0.id == feature.id }) {
+                features[index] = feature
+            } else {
+                features.append(feature)
+            }
+            customPromptFeatures = features
+        }
+    }
+
     mutating func preparePromptCollections() {
         for action in AIAction.allCases {
             if promptCollections?[action] == nil, let history = prompts?[action], !history.isEmpty {
@@ -165,6 +230,9 @@ struct JournalLibrary: Codable {
             promptCollections?[action]?.purgeExpired()
         }
         prompts = nil
+        for id in (featurePromptCollections ?? [:]).keys {
+            featurePromptCollections?[id]?.purgeExpired()
+        }
     }
 
     func diarySources(on day: String) -> [JournalEntry] {

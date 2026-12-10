@@ -60,6 +60,7 @@ private enum Dictation {
 }
 
 struct VoiceCaptureSheet: View {
+    @Environment(JournalStore.self) private var store
     let target: VoiceTarget
     let media: MediaFiles
     var onAttachment: ((JournalAudio) -> Void)?
@@ -75,6 +76,8 @@ struct VoiceCaptureSheet: View {
     @State private var kept = false
     @State private var starting = false
     @State private var transcript = ""
+    @State private var transcriptRequest: AIRequest?
+    @State private var transcriptSent = ""
     @State private var localeID = "zh_CN"
     @State private var locales = [Locale(identifier: "zh_CN")]
     @State private var recognition: Task<Void, Never>?
@@ -104,6 +107,16 @@ struct VoiceCaptureSheet: View {
                         Button(transcript.isEmpty ? "在本机转写" : "重新转写", action: transcribe)
                         if !transcript.isEmpty {
                             TextEditor(text: $transcript).frame(minHeight: 140).accessibilityLabel("转写预览")
+                            if target != .privateNote {
+                                let repairs = store.library.enabledFeatures(.transcriptRepair)
+                                if !repairs.isEmpty {
+                                    Menu("AI 转写修复", systemImage: "sparkles") {
+                                        ForEach(repairs) { feature in
+                                            Button(feature.title) { prepareRepair(feature) }
+                                        }
+                                    }.disabled(transcript.trimmed.isEmpty)
+                                }
+                            }
                             Button("插入文字") { onText?(transcript); dismiss() }.disabled(transcript.trimmed.isEmpty)
                         }
                     }
@@ -129,6 +142,11 @@ struct VoiceCaptureSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(starting) } }
             .interactiveDismissDisabled(starting || recorder != nil || recognition != nil)
+            .sheet(item: $transcriptRequest) { request in
+                AIReviewSheet(request: request, applyTitle: "应用修复") { corrected in
+                    if transcript == transcriptSent { transcript = corrected }
+                }
+            }
             .task {
                 guard target != .attachment else { return }
                 let available = await DictationTranscriber.supportedLocales
@@ -148,6 +166,16 @@ struct VoiceCaptureSheet: View {
                 if !kept { try? FileManager.default.removeItem(at: url) }
             }
         }
+    }
+
+    private func prepareRepair(_ feature: PromptFeature) {
+        guard target != .privateNote, !transcript.trimmed.isEmpty else { return }
+        do {
+            transcriptRequest = try AIRequest(action: .polish, profile: store.library.profiles[.text] ?? AIProfile(),
+                                              prompt: store.library.promptSelection(for: feature).text,
+                                              input: ["语音转写": transcript], feature: feature)
+            transcriptSent = transcript
+        } catch { failure = error.localizedDescription }
     }
 
     private func start() async {

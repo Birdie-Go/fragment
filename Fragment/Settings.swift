@@ -15,9 +15,7 @@ struct SettingsScreen: View {
                     NavigationLink(channel.title) { ProfileScreen(channel: channel) }
                 }
                 NavigationLink("提示词管理") {
-                    List(AIAction.allCases) { action in
-                        NavigationLink(action.title) { PromptActionScreen(action: action) }
-                    }.navigationTitle("提示词管理")
+                    PromptManagerScreen()
                 }
             }
             Section("关于") {
@@ -135,6 +133,7 @@ private struct ProfileScreen: View {
     @State private var saved = false
     @State private var failure: String?
     @State private var test: AIRequest?
+    @State private var imageTrial = false
 
     var body: some View {
         Form {
@@ -143,22 +142,25 @@ private struct ProfileScreen: View {
             TextField("模型", text: $profile.model).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("API Key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("保存配置", action: save)
-            Button("恢复默认地址和模型") { profile = AIProfile() }
+            Button("恢复默认地址和模型") { profile = AIProfile.defaults(for: channel) }
             Button("测试已保存的配置", action: prepareTest)
+            if channel == .imageEdit {
+                Text("使用支持 /images/edits 和 Base64 图片输出的服务。").font(.footnote).foregroundStyle(.secondary)
+            }
             if saved { Label("已保存", systemImage: "checkmark") }
         }
         .navigationTitle(channel.title)
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            profile = store.library.profiles[channel] ?? AIProfile()
-            if let url = try? profile.completionURL() {
+            profile = store.library.profiles[channel] ?? AIProfile.defaults(for: channel)
+            if let url = try? profile.requestURL(for: channel) {
                 previousEndpoint = url
                 key = (try? AIKeychain.read(channel, url)) ?? ""
             }
         }
         .onChange(of: profile.endpoint) {
-            if let next = try? profile.completionURL(),
+            if let next = try? profile.requestURL(for: channel),
                next.host != previousEndpoint?.host || next.port != previousEndpoint?.port {
                 key = ""
                 previousEndpoint = next
@@ -168,12 +170,17 @@ private struct ProfileScreen: View {
         .onChange(of: profile.model) { saved = false }
         .onChange(of: key) { saved = false }
         .sheet(item: $test) { AIReviewSheet(request: $0) }
+        .sheet(isPresented: $imageTrial) {
+            if let feature = PromptFeature.builtins.first(where: { $0.id == "watercolor" }) {
+                PromptTrialScreen(feature: feature)
+            }
+        }
         .errorNotice($failure)
     }
 
     private func save() {
         do {
-            let url = try profile.completionURL()
+            let url = try profile.requestURL(for: channel)
             try AIKeychain.write(key.trimmed, channel: channel, url: url)
             try store.saveProfile(profile, channel: channel)
             previousEndpoint = url
@@ -182,6 +189,7 @@ private struct ProfileScreen: View {
     }
 
     private func prepareTest() {
+        if channel == .imageEdit { imageTrial = true; return }
         do {
             let savedProfile = store.library.profiles[channel] ?? AIProfile()
             if channel == .vision {

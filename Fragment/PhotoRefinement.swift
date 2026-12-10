@@ -132,7 +132,8 @@ struct PhotoRefinementScreen: View {
     @Environment(JournalStore.self) private var store
     @Binding var photo: JournalPhoto
     let onSave: () -> Void
-    @State private var style = RefinementStyle.adaptive
+    let feature: PromptFeature
+    var allowsSaving = true
     @State private var strength = RefinementStrength.medium
     @State private var request: AIRequest?
     @State private var prompt: PromptSelection?
@@ -143,6 +144,8 @@ struct PhotoRefinementScreen: View {
     @State private var failure: String?
     @State private var showingOriginal = false
     @State private var savedID: UUID?
+
+    private var style: RefinementStyle { feature.style ?? .adaptive }
 
     var body: some View {
         Form {
@@ -157,9 +160,7 @@ struct PhotoRefinementScreen: View {
                 } else {
                     PhotoTile(media: store.media, photo: JournalPhoto(id: photo.id), maxSize: 1200)
                 }
-                Picker("风格", selection: $style) {
-                    ForEach(RefinementStyle.allCases) { Text($0.title).tag($0) }
-                }.disabled(job != nil)
+                LabeledContent("风格", value: feature.style == nil ? feature.title : style.title)
                 Picker("强度", selection: $strength) {
                     ForEach(RefinementStrength.allCases) { Text($0.title).tag($0) }
                 }.disabled(job != nil)
@@ -168,8 +169,16 @@ struct PhotoRefinementScreen: View {
                 Section { ProgressView(progress) }
             } else if let plan {
                 planSection(plan)
-                if let preview { saveSection(preview) }
-                else if plan.status == .apply { Button("重新渲染预览") { render(plan) } }
+                if let preview, allowsSaving { saveSection(preview) }
+                if plan.status == .apply {
+                    Section("生成成片") {
+                        if preview == nil { Button("在手机上渲染") { render(plan) } }
+                        NavigationLink("用 AI 按此方案出图") {
+                            PhotoEditScreen(photo: $photo, feature: feature, plannedAdjustment: cloudInstructions(plan),
+                                            refinementPrompt: prompt, allowsSaving: allowsSaving, onSave: onSave)
+                        }
+                    }
+                }
                 Button("重新分析") { reset(); prepare() }
             } else if let request {
                 requestSection(request)
@@ -177,12 +186,11 @@ struct PhotoRefinementScreen: View {
                 Button("准备分析请求", systemImage: "sparkles", action: prepare)
             }
         }
-        .navigationTitle("自然精修")
+        .navigationTitle(feature.title)
         .fragmentBackground()
-        .onChange(of: style) { reset() }
         .onChange(of: strength) {
             savedID = nil
-            if let plan, plan.status == .apply { render(plan) }
+            if preview != nil, let plan, plan.status == .apply { render(plan) }
         }
         .onDisappear { job?.cancel(); job = nil; progress = nil }
         .errorNotice($failure)
@@ -200,7 +208,7 @@ struct PhotoRefinementScreen: View {
         } header: {
             Text("AI 看图")
         } footer: {
-            Text("发送去除元数据的原图副本。手机会在本地生成精修预览。")
+            Text("发送去除元数据的原图副本。看图后可选择在手机上渲染或交给图片编辑 AI 出图。")
         }
     }
 
@@ -230,7 +238,8 @@ struct PhotoRefinementScreen: View {
                     Button("设为展示图") { photo.displayedRefinementID = savedID; onSave() }
                 }
             } else {
-                Button("另存精修版本") { save(preview) }
+                Button("另存精修版本") { save(preview, asDisplay: false) }
+                Button("保存并设为展示图") { save(preview, asDisplay: true) }
             }
         }
     }
@@ -246,14 +255,14 @@ struct PhotoRefinementScreen: View {
 
     private func prepare() {
         let profile = store.library.profiles[.vision] ?? AIProfile()
-        let selected = store.library.promptCollection(for: .refinement).selection(for: .refinement)
+        let selected = store.library.promptSelection(for: feature)
         let style = style
         let media = store.media
         let id = photo.id
         perform("正在准备照片") {
             let image = try await Task.detached(priority: .userInitiated) { try media.sanitizedJPEG(id) }.value
             try Task.checkCancellation()
-            request = try .refinement(profile: profile, prompt: selected, style: style, image: image)
+            request = try .refinement(profile: profile, prompt: selected, style: style, image: image, feature: feature)
             prompt = selected
         }
     }
@@ -264,8 +273,15 @@ struct PhotoRefinementScreen: View {
             try Task.checkCancellation()
             let validated = try RefinementPlan.validated(result)
             plan = validated
-            if validated.status == .apply { try await generatePreview(validated) }
         }
+    }
+
+    private func cloudInstructions(_ plan: RefinementPlan) -> String {
+        let preserve = plan.preserve.joined(separator: "、")
+        let adjustments = plan.adjustments.map {
+            "• \($0.operation.title) \($0.amount)：\($0.effect)（依据：\($0.evidence)）"
+        }.joined(separator: "\n")
+        return "风格：\(feature.title)\n强度：\(strength.title)\n保留：\(preserve)\n调整：\n\(adjustments)"
     }
 
     private func render(_ plan: RefinementPlan) {
@@ -285,7 +301,7 @@ struct PhotoRefinementScreen: View {
         showingOriginal = false
     }
 
-    private func save(_ preview: RefinementPreview) {
+    private func save(_ preview: RefinementPreview, asDisplay: Bool) {
         guard let request, let prompt, let plan, savedID == nil else { return }
         let version = PhotoRefinementVersion(style: style, strength: preview.strength, plan: plan, applied: preview.applied,
                                              prompt: prompt, model: request.model, rendererVersion: PhotoRefinementRenderer.version)
@@ -298,6 +314,7 @@ struct PhotoRefinementScreen: View {
             try Task.checkCancellation()
             photo.refinements = (photo.refinements ?? []) + [version]
             savedID = version.id
+            if asDisplay { photo.displayedRefinementID = version.id }
             onSave()
         }
     }

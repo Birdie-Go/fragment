@@ -212,6 +212,25 @@ final class JournalStore {
         try change { $0.profiles[channel] = profile }
     }
 
+    func saveFeature(_ feature: PromptFeature) throws {
+        try change { try $0.saveFeature(feature) }
+    }
+
+    func updatePrompts(_ feature: PromptFeature, editing: (inout PromptCollection) throws -> Void) throws {
+        if let action = feature.legacyAction {
+            try updatePrompts(action, editing: editing)
+            return
+        }
+        var next = library.promptCollection(for: feature)
+        next.purgeExpired()
+        try editing(&next)
+        guard next != library.promptCollection(for: feature) else { return }
+        try change { library in
+            if library.featurePromptCollections == nil { library.featurePromptCollections = [:] }
+            library.featurePromptCollections?[feature.id] = next
+        }
+    }
+
     private func change(_ update: (inout JournalLibrary) throws -> Void) throws {
         var next = library
         try update(&next)

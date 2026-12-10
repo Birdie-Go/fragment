@@ -24,14 +24,22 @@ enum AIError: LocalizedError {
 }
 
 extension AIProfile {
-    func completionURL() throws -> URL {
+    func completionURL() throws -> URL { try endpointURL(suffix: "/chat/completions") }
+
+    func imageEditURL() throws -> URL { try endpointURL(suffix: "/images/edits") }
+
+    func requestURL(for channel: AIChannel) throws -> URL {
+        try channel == .imageEdit ? imageEditURL() : completionURL()
+    }
+
+    private func endpointURL(suffix: String) throws -> URL {
         guard !model.trimmed.isEmpty else { throw AIError.model }
         guard var parts = URLComponents(string: endpoint.trimmed), parts.scheme?.lowercased() == "https",
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil else { throw AIError.endpoint }
         var path = parts.percentEncodedPath
         while path.hasSuffix("/") { path.removeLast() }
-        if !path.hasSuffix("/chat/completions") { path += "/chat/completions" }
+        if !path.hasSuffix(suffix) { path += suffix }
         parts.percentEncodedPath = path
         guard let url = parts.url else { throw AIError.endpoint }
         return url
@@ -79,6 +87,8 @@ enum AIKeychain {
 struct AIRequest: Identifiable, Sendable {
     let id = UUID()
     let action: AIAction
+    let title: String
+    let checksTranscript: Bool
     let url: URL
     let model: String
     let system: String
@@ -86,11 +96,17 @@ struct AIRequest: Identifiable, Sendable {
     let image: Data?
     let body: Data
 
-    init(action: AIAction, profile: AIProfile, prompt: String, input: [String: Any], image: Data? = nil) throws {
+    init(action: AIAction, profile: AIProfile, prompt: String, input: [String: Any], image: Data? = nil,
+         feature: PromptFeature? = nil) throws {
         self.action = action
+        title = feature?.title ?? action.title
+        checksTranscript = feature?.kind == .transcriptRepair
         url = try profile.completionURL()
         model = profile.model.trimmed
-        let contract = action == .refinement ? "\n\n" + RefinementPlan.outputContract : ""
+        let contract: String
+        if checksTranscript { contract = "\n\n" + TranscriptCorrection.outputContract }
+        else if action == .refinement { contract = "\n\n" + RefinementPlan.outputContract }
+        else { contract = "" }
         system = DefaultPrompts.materialRule + "\n\n" + prompt + contract
         self.image = image
         let inputData = try JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -108,19 +124,20 @@ struct AIRequest: Identifiable, Sendable {
             ["role": "user", "content": content]
         ]
         var payload: [String: Any] = ["model": model, "messages": messages]
-        if action == .refinement { payload["response_format"] = ["type": "json_object"] }
+        if action == .refinement || checksTranscript { payload["response_format"] = ["type": "json_object"] }
         body = try JSONSerialization.data(withJSONObject: payload,
                                           options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
 
-    static func refinement(profile: AIProfile, prompt: PromptSelection, style: RefinementStyle, image: Data) throws -> Self {
+    static func refinement(profile: AIProfile, prompt: PromptSelection, style: RefinementStyle, image: Data,
+                           feature: PromptFeature? = nil) throws -> Self {
         let controls: [[String: Any]] = RefinementOperation.allCases.map { operation in
             ["operation": operation.rawValue, "min": operation.limits.lowerBound,
              "max": operation.limits.upperBound, "scope": operation.scope]
         }
         return try Self(action: .refinement, profile: profile, prompt: prompt.text,
                         input: ["风格": style.title, "风格方向": style.direction, "可用操作": controls],
-                        image: image)
+                        image: image, feature: feature)
     }
 
     func preview(includeImageEncoding: Bool) -> String {
@@ -165,7 +182,7 @@ private struct AIResponse: Decodable {
     var choices: [Choice]
 }
 
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -178,6 +195,7 @@ struct AIReviewSheet: View {
     var onApply: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var result: String?
+    @State private var transcriptIssues: [TranscriptCorrection.Issue] = []
     @State private var failure: String?
     @State private var running: Task<Void, Never>?
     @State private var showEncoding = false
@@ -206,6 +224,13 @@ struct AIReviewSheet: View {
                         Text(result).textSelection(.enabled)
                         if let onApply { Button(applyTitle) { onApply(result); dismiss() } }
                     }
+                    if !transcriptIssues.isEmpty {
+                        Section("请核对原文疑点") {
+                            ForEach(Array(transcriptIssues.enumerated()), id: \.offset) { _, issue in
+                                LabeledContent(issue.original, value: issue.reason)
+                            }
+                        }
+                    }
                 } else if running != nil {
                     ProgressView("等待 AI 回复")
                     Button("取消请求", role: .cancel) { running?.cancel(); running = nil }
@@ -214,7 +239,7 @@ struct AIReviewSheet: View {
                     Button(failure == nil ? "发送给 AI" : "重试", action: send)
                 }
             }
-            .navigationTitle(request.action.title)
+            .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
             .onDisappear { running?.cancel() }
@@ -226,7 +251,14 @@ struct AIReviewSheet: View {
         running = Task {
             do {
                 let text = try await request.send()
-                if !Task.isCancelled { result = text }
+                guard !Task.isCancelled else { return }
+                if request.checksTranscript {
+                    guard let correction = TranscriptCorrection.parse(text) else { throw AIError.invalidResponse }
+                    result = correction.correctedText
+                    transcriptIssues = correction.issues
+                } else {
+                    result = text
+                }
             } catch {
                 if !Task.isCancelled { failure = error.localizedDescription }
             }

@@ -38,6 +38,7 @@ private struct DailyDiaryScreen: View {
     @State private var date = Date()
     @State private var selected: Set<UUID> = []
     @State private var includeCaptions = false
+    @State private var diaryFeatureID = AIAction.diary.rawValue
     @State private var request: AIRequest?
     @State private var sourceIDs: [UUID] = []
     @State private var requestDate = Occurrence()
@@ -46,6 +47,8 @@ private struct DailyDiaryScreen: View {
     @State private var failure: String?
 
     private var entries: [JournalEntry] { store.library.diarySources(on: Occurrence(instant: date).day) }
+    private var diaryFeatures: [PromptFeature] { store.library.enabledFeatures(.diary) }
+    private var diaryFeature: PromptFeature? { diaryFeatures.first { $0.id == diaryFeatureID } ?? diaryFeatures.first }
     private var included: [JournalEntry] {
         entries.filter { selected.contains($0.id) && DiaryMaterial($0, includeCaptions: includeCaptions) != nil }
     }
@@ -55,6 +58,11 @@ private struct DailyDiaryScreen: View {
             Section {
                 DatePicker("发生日期", selection: $date, displayedComponents: .date)
                 Toggle("纳入所选记录的照片说明", isOn: $includeCaptions)
+                if diaryFeatures.count > 1 {
+                    Picker("日记功能", selection: Binding(get: { diaryFeature?.id ?? "" }, set: { diaryFeatureID = $0 })) {
+                        ForEach(diaryFeatures) { Text($0.title).tag($0.id) }
+                    }
+                }
             }
             Section("当天的碎片") {
                 if entries.isEmpty { empty("这一天还没有碎片") }
@@ -72,7 +80,7 @@ private struct DailyDiaryScreen: View {
             }
             Section {
                 Button("预览 AI 请求 · 已选 \(included.count) 条", systemImage: "sparkles", action: prepare)
-                    .disabled(included.isEmpty)
+                    .disabled(included.isEmpty || diaryFeature == nil)
             } footer: { Text("私人备注不会发送给 AI。") }
         }
         .navigationTitle("生成当日日记")
@@ -99,6 +107,7 @@ private struct DailyDiaryScreen: View {
     }
 
     private func prepare() {
+        guard let feature = diaryFeature else { return }
         do {
             let records = included
             let materials = records.compactMap { DiaryMaterial($0, includeCaptions: includeCaptions) }
@@ -107,7 +116,8 @@ private struct DailyDiaryScreen: View {
             requestDate = Occurrence(instant: day == Occurrence().day ? .now : day.dateFromJournalDay ?? date)
             sourceIDs = records.map(\.id)
             request = try AIRequest(action: .diary, profile: store.library.profiles[.text] ?? AIProfile(),
-                                    prompt: store.library.prompt(for: .diary), input: ["日期": day, "材料": json])
+                                    prompt: store.library.promptSelection(for: feature).text,
+                                    input: ["日期": day, "材料": json], feature: feature)
         } catch { failure = error.localizedDescription }
     }
 }

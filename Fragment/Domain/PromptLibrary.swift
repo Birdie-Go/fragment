@@ -73,11 +73,15 @@ struct PromptCollection: Codable, Equatable {
     }
 
     func selection(for action: AIAction) -> PromptSelection {
+        selection(defaultPrompt: action.defaultPrompt)
+    }
+
+    func selection(defaultPrompt: String) -> PromptSelection {
         if let template = templates.first(where: { $0.id == selectedTemplateID }), let revision = template.active {
             return PromptSelection(templateID: template.id, revisionID: revision.id,
                                    templateName: template.name, revisionName: revision.title, text: revision.text)
         }
-        return PromptSelection(templateName: "出厂模板", revisionName: "默认", text: action.defaultPrompt)
+        return PromptSelection(templateName: "默认模板", revisionName: "默认", text: defaultPrompt)
     }
 
     mutating func createTemplate(name: String, copying text: String) throws -> UUID {

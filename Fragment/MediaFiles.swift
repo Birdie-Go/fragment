@@ -47,7 +47,7 @@ struct MediaFiles: Sendable {
     func removeUnreferenced(in library: JournalLibrary) {
         let entries = library.entries + library.drafts.map(\.entry)
         let photoIDs = entries.flatMap { entry in
-            entry.photos.flatMap { photo in [photo.id] + (photo.refinements ?? []).map(\.id) }
+            entry.photos.flatMap { photo in [photo.id] + photo.variantIDs }
         }
         let retained = Set(photoIDs.map { photoURL($0).lastPathComponent })
             .union(entries.flatMap { $0.audio.map { audioURL($0.id).lastPathComponent } })

@@ -72,10 +72,12 @@ struct EntryEditor<Header: View>: View {
                         }
                     }
                 Button("口述", systemImage: "mic") { voiceTarget = .body }
-                Menu("文字 AI", systemImage: "sparkles") {
-                    Button("轻度润色") { prepareText(.polish) }
-                    Button("简短一点") { prepareText(.shorten) }
-                }.disabled(entry.body.trimmed.isEmpty)
+                let writing = store.library.enabledFeatures(.textRewrite)
+                if !writing.isEmpty {
+                    Menu("文字 AI", systemImage: "sparkles") {
+                        ForEach(writing) { feature in Button(feature.title) { prepareText(feature) } }
+                    }.disabled(entry.body.trimmed.isEmpty)
+                }
                 if let undoBody, undoBody.changed == entry.body {
                     Button("撤销 AI 替换") { entry.body = undoBody.old; self.undoBody = nil; selection = nil }
                 }
@@ -212,15 +214,16 @@ struct EntryEditor<Header: View>: View {
         return range
     }
 
-    private func prepareText(_ action: AIAction) {
+    private func prepareText(_ feature: PromptFeature) {
         let text = entry.body
         let range = selectedRange(in: text) ?? text.startIndex..<text.endIndex
         let selectedText = String(text[range])
         guard !selectedText.trimmed.isEmpty else { return }
         do {
-            let profile = store.library.profiles[action.channel] ?? AIProfile()
-            let snapshot = try AIRequest(action: action, profile: profile, prompt: store.library.prompt(for: action),
-                                         input: ["原文": selectedText])
+            let profile = store.library.profiles[.text] ?? AIProfile()
+            let snapshot = try AIRequest(action: feature.legacyAction ?? feature.kind.action, profile: profile,
+                                         prompt: store.library.promptSelection(for: feature).text,
+                                         input: ["原文": selectedText], feature: feature)
             originalBody = text
             replacementRange = range
             request = snapshot
@@ -292,19 +295,20 @@ struct PhotoEditor: View {
     var body: some View {
         Form {
             PhotoTile(media: store.media, photo: photo, maxSize: 1600)
-            Section("照片处理") {
-                NavigationLink {
-                    PhotoRefinementScreen(photo: $photo, onSave: onChange)
-                } label: { Label("自然精修", systemImage: "wand.and.stars") }
-                if let refinements = photo.refinements, !refinements.isEmpty {
+            processingSection
+            if !photo.variantIDs.isEmpty {
+                Section("成片版本") {
                     Picker("展示图", selection: $photo.displayedRefinementID) {
                         Text("原图").tag(nil as UUID?)
-                        ForEach(refinements) { version in
+                        ForEach(photo.refinements ?? []) { version in
+                            Text(version.title).tag(Optional(version.id))
+                        }
+                        ForEach(photo.editedVersions ?? []) { version in
                             Text(version.title).tag(Optional(version.id))
                         }
                     }
-                    DisclosureGroup("精修版本（\(refinements.count)）") {
-                        ForEach(refinements.reversed()) { version in
+                    DisclosureGroup("处理历史（\(photo.variantIDs.count)）") {
+                        ForEach((photo.refinements ?? []).reversed()) { version in
                             DisclosureGroup(version.title) {
                                 Text("\(version.prompt.templateName) · \(version.prompt.revisionName)")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -319,18 +323,33 @@ struct PhotoEditor: View {
                                 }
                             }
                         }
+                        ForEach((photo.editedVersions ?? []).reversed()) { version in
+                            DisclosureGroup(version.title) {
+                                Text(version.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                LabeledContent("模型", value: version.model)
+                                LabeledContent("版本", value: "\(version.prompt.templateName) · \(version.prompt.revisionName)")
+                                DisclosureGroup("实际出图指令") {
+                                    Text(version.instruction).font(.caption).textSelection(.enabled)
+                                }
+                            }
+                        }
                     }
                 }
             }
             Section("照片说明") {
                 TextEditor(text: $photo.caption).frame(minHeight: 100).accessibilityLabel("照片说明")
                 Button("口述", systemImage: "mic") { voice = .caption }
-                Toggle("发送时包含这张照片的说明", isOn: $includeCaption)
-                    .disabled(photo.caption.trimmed.isEmpty)
-                Button("AI 构图点评", systemImage: "sparkles", action: prepare).disabled(preparing)
+                let reviews = store.library.enabledFeatures(.imageReview)
+                if !reviews.isEmpty {
+                    Toggle("发送点评时包含照片说明", isOn: $includeCaption)
+                        .disabled(photo.caption.trimmed.isEmpty)
+                    ForEach(reviews) { feature in
+                        Button(feature.title, systemImage: "sparkles") { prepare(feature) }.disabled(preparing)
+                    }
+                }
             }
             if !photo.critique.isEmpty {
-                Section("构图点评") { Text(photo.critique).textSelection(.enabled) }
+                Section("照片点评") { Text(photo.critique).textSelection(.enabled) }
             }
         }
         .navigationTitle("照片")
@@ -345,20 +364,52 @@ struct PhotoEditor: View {
         .errorNotice($failure)
     }
 
-    private func prepare() {
+    @ViewBuilder private var processingSection: some View {
+        let refinements = store.library.enabledFeatures(.localRefinement)
+        let edits = store.library.enabledFeatures(.imageEdit)
+        if !refinements.isEmpty || !edits.isEmpty {
+            Section("照片处理") {
+                if let natural = refinements.first(where: { $0.id == AIAction.refinement.rawValue }) {
+                    refinementLink(natural)
+                }
+                let styles = refinements.filter { $0.id != AIAction.refinement.rawValue }
+                if !styles.isEmpty {
+                    DisclosureGroup("更多精修风格") {
+                        ForEach(styles) { refinementLink($0) }
+                    }
+                }
+                if !edits.isEmpty {
+                    DisclosureGroup("AI 修改与渲染") {
+                        ForEach(edits) { feature in
+                            NavigationLink {
+                                PhotoEditScreen(photo: $photo, feature: feature, onSave: onChange)
+                            } label: { Label(feature.title, systemImage: "photo.artframe") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func refinementLink(_ feature: PromptFeature) -> some View {
+        NavigationLink {
+            PhotoRefinementScreen(photo: $photo, onSave: onChange, feature: feature)
+        } label: { Label(feature.title, systemImage: "wand.and.stars") }
+    }
+
+    private func prepare(_ feature: PromptFeature) {
         preparing = true
         let caption = includeCaption ? photo.caption.trimmed : ""
-        let action = AIAction.composition
         let profile = store.library.profiles[.vision] ?? AIProfile()
-        let prompt = store.library.prompt(for: action)
+        let prompt = store.library.promptSelection(for: feature)
         let media = store.media
         let id = photo.displayID
         Task {
             defer { preparing = false }
             do {
                 let jpeg = try await Task.detached { try media.sanitizedJPEG(id) }.value
-                request = try AIRequest(action: action, profile: profile, prompt: prompt,
-                                        input: caption.isEmpty ? [:] : ["照片说明": caption], image: jpeg)
+                request = try AIRequest(action: .composition, profile: profile, prompt: prompt.text,
+                                        input: caption.isEmpty ? [:] : ["照片说明": caption], image: jpeg, feature: feature)
             } catch { failure = error.localizedDescription }
         }
     }
